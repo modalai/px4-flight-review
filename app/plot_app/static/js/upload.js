@@ -48,7 +48,7 @@ function validateForm() {
         valid = false;
     }
     var email = document.getElementById('email').value;
-    if (!email.includes("@") || email.length < 5) { // very simple check
+    if (email.length > 0 && (!email.includes("@") || email.length < 5)) { // optional, very simple check
         error_html += "E-Mail, "
         valid = false;
     }
