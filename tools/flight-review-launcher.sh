@@ -14,7 +14,7 @@ IMAGE=px4flightreview
 PORT=${FLIGHT_REVIEW_PORT:-5006}
 DATA=${FLIGHT_REVIEW_DATA:-$HOME/.local/share/px4-flight-review/data}
 URL="http://localhost:${PORT}/"
-ICON="$HOME/.local/share/px4-flight-review/icon.png"
+ICON="$HOME/.local/share/px4-flight-review/icon.svg"
 
 say() {
 	echo "$1" >&2

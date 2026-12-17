@@ -16,7 +16,7 @@ DESKTOP="$HOME/.local/share/applications/px4-flight-review.desktop"
 
 if [ "${1:-}" = "--uninstall" ]; then
 	docker rm -f px4-flight-review-local >/dev/null 2>&1 || true
-	rm -f "$BIN" "$DESKTOP" "$SHARE/icon.png"
+	rm -f "$BIN" "$DESKTOP" "$SHARE/icon.svg" "$SHARE/icon.png"
 	update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
 	echo "Launcher removed. Uploaded logs are still in $SHARE/data;"
 	echo "remove the image with: docker rmi px4flightreview"
@@ -36,7 +36,8 @@ docker build -t px4flightreview -f "$REPO/app/Dockerfile" "$REPO/app"
 
 echo "Installing the launcher..."
 install -Dm755 "$REPO/tools/flight-review-launcher.sh" "$BIN"
-install -Dm644 "$REPO/app/plot_app/static/images/apple-touch-icon.png" "$SHARE/icon.png"
+install -Dm644 "$REPO/app/plot_app/static/images/px4-icon.svg" "$SHARE/icon.svg"
+rm -f "$SHARE/icon.png" # icon of older installs
 mkdir -p "$SHARE/data" "$(dirname "$DESKTOP")"
 cat > "$DESKTOP" <<EOF
 [Desktop Entry]
@@ -44,7 +45,7 @@ Type=Application
 Name=Flight Review
 Comment=Local PX4 Flight Review: ULog analysis and PID tuning
 Exec=$BIN
-Icon=$SHARE/icon.png
+Icon=$SHARE/icon.svg
 Terminal=false
 Categories=Science;Engineering;
 Keywords=PX4;ULog;PID;log;
