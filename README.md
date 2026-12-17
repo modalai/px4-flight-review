@@ -15,6 +15,14 @@ docker run -it --rm --network=host px4flightreview
 #then open browser at `http://localhost:5006/`, and upload the log file for processing
 ```
 
+### Desktop launcher (Linux)
+`./install_local_app.sh` builds the image and adds a "Flight Review" app (GNOME app
+grid or any freedesktop menu). Launching it starts the server on `localhost:5006` if
+needed and opens it in the default browser; right-click it to stop the server.
+Uploaded logs are kept in `~/.local/share/px4-flight-review/data`. Once built, it
+works with no internet access. Rerun the script after pulling to rebuild; the next
+launch restarts the server on the new image. `--uninstall` removes the launcher.
+
 ## Server deployment
 
 On the server the app runs from `start_server.sh` as four containers in proxy mode:
