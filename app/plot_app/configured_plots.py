@@ -58,7 +58,7 @@ def translate_prn(prn):
 
 
 def generate_plots(ulog, px4_ulog, db_data, vehicle_data, link_to_3d_page,
-                   link_to_pid_analysis_page):
+                   link_to_pid_analysis_page, link_to_notch_analysis_page=None):
     """ create a list of bokeh plots (and widgets) to show """
 
     plots = []
@@ -161,7 +161,9 @@ def generate_plots(ulog, px4_ulog, db_data, vehicle_data, link_to_3d_page,
     # Heading
     curdoc().template_variables['title_html'] = get_heading_html(
         ulog, px4_ulog, db_data, link_to_3d_page,
-        additional_links=[("Open PID Analysis", link_to_pid_analysis_page)])
+        additional_links=[("Open PID Analysis", link_to_pid_analysis_page)] + (
+            [("Open Notch Filter Analysis", link_to_notch_analysis_page)]
+            if link_to_notch_analysis_page else []))
 
     # info text on top (logging duration, max speed, ...)
     curdoc().template_variables['info_table_html'] = \

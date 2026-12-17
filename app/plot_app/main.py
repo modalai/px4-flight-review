@@ -17,6 +17,7 @@ from colors import HTML_color_to_RGB
 from db_entry import *
 from configured_plots import generate_plots
 from pid_analysis_plots import get_pid_analysis_plots
+from notch_analysis_plots import get_notch_analysis_plots
 from statistics_plots import StatisticsPlots
 
 #pylint: disable=invalid-name, redefined-outer-name
@@ -202,6 +203,29 @@ else:
                 traceback.print_exc()
                 title, error_message, plots = show_exception_page()
 
+        elif plots_page == 'notch_analysis':
+            try:
+                compare_ulog = compare_id = compare_error = None
+                if 'compare' in GET_arguments and len(GET_arguments['compare']) == 1:
+                    compare_id = str(GET_arguments['compare'][0], 'utf-8')
+                    try:
+                        if not validate_log_id(compare_id):
+                            raise ValueError('invalid log id')
+                        compare_ulog = load_ulog_file(get_log_filename(compare_id))
+                    except Exception as error: # pylint: disable=broad-except
+                        print('Failed to load the log to compare with:', error)
+                        compare_error = 'the other log could not be loaded.'
+                        compare_id = None
+                plots = get_notch_analysis_plots(
+                    ulog, px4_ulog, db_data, '?log='+log_id, log_id,
+                    compare_ulog, compare_id, compare_error)
+
+                title = 'Flight Review - '+px4_ulog.get_mav_type()
+
+            except Exception as error:
+                traceback.print_exc()
+                title, error_message, plots = show_exception_page()
+
         else:
             # template variables
             curdoc().template_variables['cur_err_ids'] = db_data.error_labels
@@ -228,10 +252,12 @@ else:
 
             link_to_3d_page = '3d?log='+log_id
             link_to_pid_analysis_page = '?plots=pid_analysis&log='+log_id
+            link_to_notch_analysis_page = '?plots=notch_analysis&log='+log_id
 
             try:
                 plots = generate_plots(ulog, px4_ulog, db_data, vehicle_data,
-                                       link_to_3d_page, link_to_pid_analysis_page)
+                                       link_to_3d_page, link_to_pid_analysis_page,
+                                       link_to_notch_analysis_page)
 
                 title = 'Flight Review - '+px4_ulog.get_mav_type()
 

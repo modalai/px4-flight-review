@@ -148,6 +148,28 @@ and `tests/test_pid_tuning.py` checks it against a simulated vehicle:
 python3 app/tests/test_pid_tuning.py
 ```
 
+### Notch filter analysis
+
+The plot page of a log links to *Open Notch Filter Analysis*. That page shows
+the noise that is left in the angular velocity after the gyro filters, and
+checks the dynamic notch filters (`IMU_GYRO_DNF_EN`, ESC RPM and FFT mode):
+
+- To test a notch, change its parameter while hovering steadily (for example
+  20 s off, 20 s on). The flight time with each setting is compared at equal
+  motor speeds: spectra, their difference, noise per frequency band, and the
+  power at each multiple of the motor speed with a result per multiple.
+- Two flights can be compared with the *Compare with another log* field.
+- It checks the setup as well (FFT mode without the `gyro_fft` module,
+  harmonics above half the gyro sample rate, missing ESC RPM, ...).
+
+It needs `vehicle_angular_velocity` at high rate (`SDLOG_PROFILE` high rate)
+and `esc_status` for the motor speeds. It does not need raw sensor data. Note
+that the PX4 logger takes one sample every 3.5 ms by default, so vibration
+above 143 Hz shows up folded to a lower frequency. The page accounts for
+that, but lines can then hide each other; `logger start -r 1000` logs every
+sample. The maths is in `app/plot_app/notch_analysis.py`, with tests on a
+simulated flight in `app/tests/test_notch_analysis.py`.
+
 The `plot_app` directory contains a bokeh server application for plotting. It
 can be run stand-alone with `bokeh serve --show plot_app` (or with `cd plot_app;
 bokeh serve --show main.py`, to start without the html template).

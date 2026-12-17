@@ -371,7 +371,8 @@ def load_ulog_file(file_name):
                   'vehicle_imu_status', 'actuator_motors', 'actuator_servos',
                   'vehicle_thrust_setpoint', 'vehicle_torque_setpoint',
                   'failsafe_flags', 'device_information', 'esc_status',
-                  'actuator_outputs_debug', 'satellite_info']
+                  'actuator_outputs_debug', 'satellite_info',
+                  'sensor_gyro_fft', 'vehicle_land_detected']
     try:
         with _log_load_timeout(get_log_load_timeout(), file_name):
             ulog = ULog(file_name, msg_filter, disable_str_exceptions=True)
