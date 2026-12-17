@@ -135,6 +135,19 @@ cd app
 ./serve.py --show
 ```
 
+### PID analysis and gain suggestions
+The PID analysis page (link "Open PID Analysis" on a log) shows the step responses
+of the rate and attitude controllers. For multicopters it also identifies a model
+of each rate axis from the log (torque gain, actuator time constant, dead time,
+damping) and suggests `MC_*RATE_P/I/D` for a rise time chosen with a slider, with
+the step response and stability margins the model predicts. This needs a log with
+the rate and its setpoint at 100 Hz or more (high rate logging profile) and
+deliberate roll, pitch and yaw inputs. The math is in `plot_app/pid_tuning.py`,
+and `tests/test_pid_tuning.py` checks it against a simulated vehicle:
+```bash
+python3 app/tests/test_pid_tuning.py
+```
+
 The `plot_app` directory contains a bokeh server application for plotting. It
 can be run stand-alone with `bokeh serve --show plot_app` (or with `cd plot_app;
 bokeh serve --show main.py`, to start without the html template).

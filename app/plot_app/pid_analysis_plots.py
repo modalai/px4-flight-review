@@ -1,4 +1,6 @@
 """ This contains PID analysis plots """
+import traceback
+
 from bokeh.io import curdoc
 from bokeh.models.widgets import Div
 from bokeh.layouts import column
@@ -7,6 +9,7 @@ from scipy.interpolate import interp1d
 from config import plot_width, plot_config, colors3
 from helper import get_flight_mode_changes, ActuatorControls
 from pid_analysis import Trace, plot_pid_response
+from pid_tuning_plots import get_rate_tuning, INTRO_HTML as TUNING_INTRO_HTML
 from plotting import *
 from plotted_tables import get_heading_html
 
@@ -40,6 +43,8 @@ href="https://github.com/Plasmatree/PID-Analyzer/wiki/Influence-of-parameters">h
 The analysis may take a while...
 </p>
     """
+    if 'MC_ROLLRATE_P' in ulog.initial_parameters:
+        page_intro += TUNING_INTRO_HTML
     curdoc().template_variables['title_html'] = get_heading_html(
         ulog, px4_ulog, db_data, None, [('Open Main Plots', link_to_main_plots)],
         'PID Analysis') + page_intro
@@ -152,7 +157,14 @@ The analysis may take a while...
                                      np.rad2deg(vehicle_rates_setpoint.data[axis]),
                                      gyro_time)
                 trace = Trace(axis, time_seconds, gyro_rate, setpoint, throttle)
-                plots.append(plot_pid_response(trace, ulog.data_list, plot_config).bokeh_plot)
+                step_plot = plot_pid_response(trace, ulog.data_list, plot_config).bokeh_plot
+                plots.append(step_plot)
+                try:
+                    tuning = get_rate_tuning(ulog, axis, trace, step_plot)
+                    if tuning is not None:
+                        plots.append(tuning)
+                except Exception: # the suggestions are an extra: never fail the page for them
+                    traceback.print_exc()
             except Exception as e:
                 print(type(e), axis, ":", e)
                 div = Div(text="<p><b>Error</b>: PID analysis failed. Possible "
