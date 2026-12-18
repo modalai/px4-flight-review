@@ -142,7 +142,10 @@ of each rate axis from the log (torque gain, actuator time constant, dead time,
 damping) and suggests `MC_*RATE_P/I/D` for a rise time chosen with a slider, with
 the step response and stability margins the model predicts. This needs a log with
 the rate and its setpoint at 100 Hz or more (high rate logging profile) and
-deliberate roll, pitch and yaw inputs. The math is in `plot_app/pid_tuning.py`,
+deliberate roll, pitch and yaw inputs. A second log of the same vehicle in another
+configuration (e.g. with payload) can be entered on the page: the suggested gains
+are then evaluated for the vehicles of both logs, and only gains with a stability
+margin on both are offered. The math is in `plot_app/pid_tuning.py`,
 and `tests/test_pid_tuning.py` checks it against a simulated vehicle:
 ```bash
 python3 app/tests/test_pid_tuning.py

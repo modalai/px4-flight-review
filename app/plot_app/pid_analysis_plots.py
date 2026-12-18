@@ -1,5 +1,8 @@
 """ This contains PID analysis plots """
+import html
 import traceback
+
+import numpy as np
 
 from bokeh.io import curdoc
 from bokeh.models.widgets import Div
@@ -8,6 +11,7 @@ from scipy.interpolate import interp1d
 
 from config import plot_width, plot_config, colors3
 from helper import get_flight_mode_changes, ActuatorControls
+from notch_analysis_plots import compare_widget
 from pid_analysis import Trace, plot_pid_response
 from pid_tuning_plots import get_rate_tuning, INTRO_HTML as TUNING_INTRO_HTML
 from plotting import *
@@ -15,9 +19,21 @@ from plotted_tables import get_heading_html
 
 #pylint: disable=cell-var-from-loop, undefined-loop-variable,
 
-def get_pid_analysis_plots(ulog, px4_ulog, db_data, link_to_main_plots):
+def _same_flight(ulog, other_ulog):
+    """ True if both logs hold the same recording """
+    try:
+        first, second = (log.get_dataset('vehicle_rates_setpoint').data['timestamp']
+                         for log in (ulog, other_ulog))
+    except (KeyError, IndexError, ValueError):
+        return False
+    return np.array_equal(first, second)
+
+
+def get_pid_analysis_plots(ulog, px4_ulog, db_data, link_to_main_plots, log_id='',
+                           compare_ulog=None, compare_id=None, compare_error=None):
     """
     get all bokeh plots shown on the PID analysis page
+    :param compare_ulog: second log (e.g. with payload) for the gain suggestions, or None
     :return: list of bokeh plots
     """
     def _resample(time_array, data, desired_time):
@@ -50,6 +66,19 @@ The analysis may take a while...
         'PID Analysis') + page_intro
 
     plots = []
+    if log_id and 'MC_ROLLRATE_P' in ulog.initial_parameters:
+        plots.append(compare_widget(
+            log_id, compare_id, 'pid_analysis',
+            'Second log for the gain suggestions (e.g. the same vehicle with payload):'))
+    if compare_ulog is not None and _same_flight(ulog, compare_ulog):
+        compare_ulog = None
+        compare_error = ('it is the same flight as this log (the same file uploaded twice?). '
+                         'Only this log is used.')
+    if compare_error:
+        plots.append(column(Div(
+            text='<p style="color: #b05000"><b>Cannot use the second log:</b> ' +
+            html.escape(compare_error) + '</p>', width=int(plot_width*0.9)),
+                            width=int(plot_width*0.9)))
     data = ulog.data_list
     flight_mode_changes = get_flight_mode_changes(ulog)
     x_range_offset = (ulog.last_timestamp - ulog.start_timestamp) * 0.05
@@ -160,7 +189,7 @@ The analysis may take a while...
                 step_plot = plot_pid_response(trace, ulog.data_list, plot_config).bokeh_plot
                 plots.append(step_plot)
                 try:
-                    tuning = get_rate_tuning(ulog, axis, trace, step_plot)
+                    tuning = get_rate_tuning(ulog, axis, trace, step_plot, compare_ulog)
                     if tuning is not None:
                         plots.append(tuning)
                 except Exception: # the suggestions are an extra: never fail the page for them

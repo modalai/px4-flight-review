@@ -177,8 +177,34 @@ def test_model_matches_simulation():
     assert np.max(np.abs(model - simulated)) < 0.03
 
 
+def test_shared_gains():
+    """ one set of gains for a vehicle without and with payload """
+    empty = pid_tuning.RateLoop(700., 0.013, 0.018, GYRO_CUTOFF, DGYRO_CUTOFF)
+    loaded = pid_tuning.RateLoop(280., 0.017, 0.014, GYRO_CUTOFF, DGYRO_CUTOFF)
+    flown = Gains(0.026, 0.03, 0.0002)
+    # the empty vehicle reacts more to the same torque: it limits the gains
+    assert pid_tuning.limiting_loop([empty, loaded], flown) == 0
+    assert pid_tuning.limiting_loop([loaded, empty], flown) == 1
+    rise_times = np.array([0.05, 0.08])
+    alone = pid_tuning.suggest_gains(empty, rise_times)
+    shared = pid_tuning.suggest_shared_gains([loaded, empty], rise_times, 1)
+    for single, (on_loaded, on_empty) in zip(alone, shared):
+        assert on_empty['gains'] == single['gains'] == on_loaded['gains']
+        print('rise time {:.0f} ms empty, {:.0f} ms with payload; gain margin {:.1f} and {:.1f} dB'
+              .format(on_empty['rise_time'] * 1e3, on_loaded['rise_time'] * 1e3,
+                      on_empty['gain_margin'], on_loaded['gain_margin']))
+        assert on_empty['stable'] and on_loaded['stable']
+        # the loop of the heavier vehicle is slower in every measure
+        assert 0.5 < on_loaded['crossover'] < on_empty['crossover'] < on_empty['bandwidth'] < 20.
+        assert on_loaded['bandwidth'] < on_empty['bandwidth']
+        # the same gains on the heavier vehicle: slower, with more gain margin
+        assert on_loaded['rise_time'] > 1.5 * on_empty['rise_time']
+        assert on_loaded['gain_margin'] > on_empty['gain_margin'] + 5.
+
+
 if __name__ == '__main__':
     test_model_matches_simulation()
+    test_shared_gains()
     test_pitch()
     test_big_and_slow()
     test_yaw_with_damping()

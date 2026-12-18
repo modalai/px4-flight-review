@@ -123,16 +123,21 @@ class RateLoop:
     def margins(self, gains):
         """ stability margins of the loop (scalar gains)
         :return: dict with phase_margin [deg], gain_margin [dB],
-                 delay_margin [s], crossover [Hz]
+                 delay_margin [s], crossover [Hz]: where the open loop gain
+                 falls to 1, bandwidth [Hz]: where the closed loop from the
+                 setpoint to the rate falls to -3 dB (NaN if it does not)
         """
         w = _MARGIN_W
-        _, open_loop = self.responses(w, gains)
+        closed_loop, open_loop = self.responses(w, gains)
         mag = np.abs(open_loop)
         phase = np.unwrap(np.angle(open_loop))
         if phase[0] > 0:
             phase -= 2. * np.pi
         result = {'phase_margin': np.inf, 'gain_margin': np.inf,
-                  'delay_margin': np.inf, 'crossover': np.nan}
+                  'delay_margin': np.inf, 'crossover': np.nan, 'bandwidth': np.nan}
+        below = np.nonzero(np.abs(closed_loop) < np.sqrt(0.5))[0]
+        if len(below) > 0 and below[0] > 0:
+            result['bandwidth'] = w[below[0]] / (2. * np.pi)
         for i in np.nonzero((mag[:-1] - 1.) * (mag[1:] - 1.) < 0)[0]:
             frac = (1. - mag[i]) / (mag[i + 1] - mag[i])
             w_c = w[i] + frac * (w[i + 1] - w[i])
@@ -317,6 +322,35 @@ def describe(loop, gains):
             if result['sensitivity'] <= max_sensitivity and \
                     result['delay_margin'] >= min_delay_margin:
                 result['rating'] = index
+    return result
+
+
+def limiting_loop(loops, gains):
+    """ index of the vehicle that limits the gains: the one that is left with
+    the smallest gain margin when all fly the same gains (e.g. the vehicle
+    without payload, which reacts more to the same torque) """
+    margins = []
+    for loop in loops:
+        stable = loop.analyze(gains)['stable'].item()
+        margins.append(loop.margins(gains)['gain_margin'] if stable else -np.inf)
+    return int(np.argmin(margins))
+
+
+def suggest_shared_gains(loops, rise_times, design, kff=0.):
+    """ one set of gains for several vehicles (e.g. with and without payload):
+    the gains are the suggest_gains() for the rise times [s] of loops[design],
+    and are evaluated on every vehicle
+
+    :return: list with one entry for each rise time: None if no gains reach
+             it, or a list with the describe() dict for each of the loops
+    """
+    result = []
+    for suggestion in suggest_gains(loops[design], rise_times, kff):
+        if suggestion is None:
+            result.append(None)
+            continue
+        result.append([suggestion if index == design else describe(loop, suggestion['gains'])
+                       for index, loop in enumerate(loops)])
     return result
 
 

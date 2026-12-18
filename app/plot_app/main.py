@@ -189,11 +189,25 @@ else:
             plots_args = GET_arguments['plots']
             if len(plots_args) == 1:
                 plots_page = str(plots_args[0], 'utf-8')
+        compare_ulog = compare_id = compare_error = None
+        if plots_page in ('pid_analysis', 'notch_analysis') and \
+                'compare' in GET_arguments and len(GET_arguments['compare']) == 1:
+            compare_id = str(GET_arguments['compare'][0], 'utf-8')
+            try:
+                if not validate_log_id(compare_id):
+                    raise ValueError('invalid log id')
+                compare_ulog = load_ulog_file(get_log_filename(compare_id))
+            except Exception as error: # pylint: disable=broad-except
+                print('Failed to load the log to compare with:', error)
+                compare_error = 'the other log could not be loaded.'
+                compare_id = None
+
         if plots_page == 'pid_analysis':
             try:
                 link_to_main_plots = '?log='+log_id
                 plots = get_pid_analysis_plots(ulog, px4_ulog, db_data,
-                                               link_to_main_plots)
+                                               link_to_main_plots, log_id,
+                                               compare_ulog, compare_id, compare_error)
 
                 title = 'Flight Review - '+px4_ulog.get_mav_type()
 
@@ -205,17 +219,6 @@ else:
 
         elif plots_page == 'notch_analysis':
             try:
-                compare_ulog = compare_id = compare_error = None
-                if 'compare' in GET_arguments and len(GET_arguments['compare']) == 1:
-                    compare_id = str(GET_arguments['compare'][0], 'utf-8')
-                    try:
-                        if not validate_log_id(compare_id):
-                            raise ValueError('invalid log id')
-                        compare_ulog = load_ulog_file(get_log_filename(compare_id))
-                    except Exception as error: # pylint: disable=broad-except
-                        print('Failed to load the log to compare with:', error)
-                        compare_error = 'the other log could not be loaded.'
-                        compare_id = None
                 plots = get_notch_analysis_plots(
                     ulog, px4_ulog, db_data, '?log='+log_id, log_id,
                     compare_ulog, compare_id, compare_error)

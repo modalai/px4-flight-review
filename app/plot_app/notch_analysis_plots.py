@@ -537,17 +537,18 @@ class _Page:
         return Tabs(tabs=panels) if panels else None
 
 
-def _compare_widget(log_id, compare_id):
-    """ input to choose a second log """
+def compare_widget(log_id, compare_id, page='notch_analysis',
+                   title='Compare with another log:'):
+    """ input to choose a second log for the page (the plots= argument) """
     field = TextInput(value=compare_id or '', width=int(plot_width * 0.6),
                       placeholder='Link or ID of another log on this server',
-                      title='Compare with another log:')
+                      title=title)
     button = Button(label='Compare', width=90, button_type='primary')
     clear = Button(label='Remove', width=90)
     code = """
         const match = field.value.match(
             /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
-        let url = '?plots=notch_analysis&log=' + log_id;
+        let url = '?plots=' + page + '&log=' + log_id;
         if (other && match && match[0] != log_id) {
             url += '&compare=' + match[0];
         } else if (other) {
@@ -558,7 +559,7 @@ def _compare_widget(log_id, compare_id):
     """
     for widget, other in ((button, True), (clear, False)):
         widget.js_on_event('button_click', CustomJS(
-            args={'field': field, 'log_id': log_id, 'other': other}, code=code))
+            args={'field': field, 'log_id': log_id, 'other': other, 'page': page}, code=code))
     widgets = [field, column(Div(text='', height=10), button)]
     if compare_id:
         widgets.append(column(Div(text='', height=10), clear))
@@ -578,7 +579,7 @@ def get_notch_analysis_plots(ulog, px4_ulog, db_data, link_to_main_plots, log_id
 
     plots = []
     if log_id:
-        plots.append(_compare_widget(log_id, compare_id))
+        plots.append(compare_widget(log_id, compare_id))
     if compare_error:
         plots.append(_div('<div class="error"><b>Cannot compare:</b> %s</div>' %
                           html.escape(compare_error)))
