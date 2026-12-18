@@ -202,8 +202,27 @@ def test_shared_gains():
         assert on_loaded['gain_margin'] > on_empty['gain_margin'] + 5.
 
 
+def test_pi_controller():
+    """ gains without D term: the rise time is reached, with less margin than with D """
+    k, tm, tau, damping, _ = VEHICLES['pitch of a 7 inch']
+    loop = pid_tuning.RateLoop(k, tm, tau + FILTER_DELAY, GYRO_CUTOFF, DGYRO_CUTOFF, damping)
+    rise_times = np.array([0.045, 0.07])
+    with_d = pid_tuning.suggest_gains(loop, rise_times)
+    without_d = pid_tuning.suggest_gains(loop, rise_times, derivative=False)
+    for rise_time, pid, pi_only in zip(rise_times, with_d, without_d):
+        assert pi_only['gains'].kd == 0. and pi_only['stable']
+        assert abs(pi_only['rise_time'] - rise_time) < 0.03 * rise_time
+        measured, _ = step_rise_time_and_overshoot((k, tm, tau, damping), pi_only['gains'])
+        print('PI, rise time {:.0f} ms: simulated {:.1f} ms, phase margin {:.0f} deg '
+              '(with D: {:.0f} deg)'.format(rise_time * 1e3, measured * 1e3,
+                                            pi_only['phase_margin'], pid['phase_margin']))
+        assert abs(measured - rise_time) < 0.1 * rise_time
+        assert pi_only['phase_margin'] <= pid['phase_margin'] + 1.
+
+
 if __name__ == '__main__':
     test_model_matches_simulation()
+    test_pi_controller()
     test_shared_gains()
     test_pitch()
     test_big_and_slow()

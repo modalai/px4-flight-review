@@ -8,7 +8,7 @@ import numpy as np
 
 from bokeh.layouts import column
 from bokeh.models import ColumnDataSource, CustomJS
-from bokeh.models.widgets import Div, Slider
+from bokeh.models.widgets import Checkbox, Div, Slider
 
 from config import plot_width, colors8
 import pid_tuning
@@ -37,7 +37,8 @@ INTRO_HTML = """
 is identified from the rate setpoint and the measured rate of this log
 (torque gain, actuator time constant, dead time and damping). Choose a rise
 time with the slider to get rate controller gains for it and the step response
-that the model predicts with them. The prediction is drawn into the step
+that the model predicts with them. The box below the slider gives gains
+without D term: it is ticked for yaw to begin with, where a D term is rarely worth its noise. The prediction is drawn into the step
 response plot, next to the one for the logged gains. The model settles at 1.
 The measured step response often settles above or below: it is computed from
 windows of 1 s, which is short for the level, so compare the first 0.1 s.
@@ -77,28 +78,41 @@ def _rating_html(result):
         RATING_COLORS[result['rating']], name)
 
 
-def _result_html(param_prefix, gain_scale, logged, suggested):
+def _result_html(param_prefix, gain_scales, logged, suggested):
     """ tables with the logged and the suggested parameters and what the
     model predicts for them
+    :param gain_scales: MC_*RATE_K of each log (this log first)
     :param logged: list with the pid_tuning.describe() dict of the logged
-                   gains of each log (this log first)
+                   gains of each log
     :param suggested: the same for the suggested gains (the same gains on the
                       vehicle of each log)
     """
     rows = []
     notes = []
-    other_differs = len(logged) > 1 and not np.allclose(logged[0]['gains'], logged[1]['gains'])
-    for name, attribute in (('P', 'kp'), ('I', 'ki'), ('D', 'kd')):
-        logged_value = getattr(logged[0]['gains'], attribute) / gain_scale
-        suggested_value = getattr(suggested[0]['gains'], attribute) / gain_scale
-        cells = [_format_value(logged_value)]
-        if other_differs:
-            cells.append(_format_value(getattr(logged[1]['gains'], attribute) / gain_scale))
+    other_differs = len(logged) > 1 and not (
+        np.allclose(logged[0]['gains'], logged[1]['gains']) and
+        np.isclose(gain_scales[0], gain_scales[1]))
+    # the suggested values are for MC_*RATE_K = 1: that row is shown if a log has another K
+    with_scale = any(scale != 1. for scale in gain_scales)
+    for name, attribute in (('P', 'kp'), ('I', 'ki'), ('D', 'kd')) + \
+            ((('K', None),) if with_scale else ()):
+        if attribute is None:
+            values = list(gain_scales)
+            suggested_value = 1.
+        else:
+            values = [getattr(result['gains'], attribute) / scale
+                      for result, scale in zip(logged, gain_scales)]
+            suggested_value = getattr(suggested[0]['gains'], attribute)
+            # compare what the controller uses: the gain multiplied with K
+            logged_value = getattr(logged[0]['gains'], attribute)
+            # (no D term at all is a choice, not a step to take carefully)
+            if logged_value > 0 and not 1 / 3 < suggested_value / logged_value < 3 and \
+                    not (name == 'D' and suggested_value == 0):
+                notes.append(param_prefix + name)
+        cells = [_format_value(value) for value in (values if other_differs else values[:1])]
         rows.append('<tr><td>{:}{:}</td>{:}<td class="value suggested">{:}</td></tr>'.format(
             param_prefix, name, ''.join('<td class="value">' + cell + '</td>' for cell in cells),
             _format_value(suggested_value)))
-        if logged_value > 0 and not 1 / 3 < suggested_value / logged_value < 3:
-            notes.append(param_prefix + name)
     headers = ['Logged'] + (['Logged, other log'] if other_differs else [])
     if len(logged) > 1 and not other_differs:
         headers = ['Logged, both logs']
@@ -106,8 +120,10 @@ def _result_html(param_prefix, gain_scale, logged, suggested):
             ''.join('<th class="value">' + header + '</th>' for header in headers) +
             '<th class="value">Suggested</th></tr>' + ''.join(rows) + '</table>')
     if notes:
-        text += ('<div class="warning">{:} would change by more than a factor of 3: '
-                 'get there in several steps.</div>'.format(' and '.join(notes)))
+        text += ('<div class="warning">{:} would change by more than a factor of 3{:}: '
+                 'get there in several steps.</div>'.format(
+                     ' and '.join(notes),
+                     ' (with {:}K taken into account)'.format(param_prefix) if with_scale else ''))
 
     # columns: logged and suggested gains for each log
     results = [result for pair in zip(logged, suggested) for result in pair]
@@ -277,54 +293,78 @@ def get_rate_tuning(ulog, axis, trace, step_plot, other_ulog=None):
                  'and so limits them: the slider sets its rise time.</div>'.format(
                      ('this log', 'the other log')[design]))
 
+    gain_scales = [gain_scale]
+    if len(loops) > 1:
+        gain_scales.append(_logged_gains(other_ulog.initial_parameters, param_prefix)[1])
+    if any(scale != 1. for scale in gain_scales):
+        info += ('<div class="warning">{0}K is {1}. It multiplies {0}P, {0}I and {0}D, and the '
+                 'model takes that into account. The suggested values are for {0}K = 1: set it '
+                 'to 1 together with them.</div>'.format(
+                     param_prefix, ' and '.join(dict.fromkeys(
+                         _format_value(scale) for scale in gain_scales if scale != 1.))))
+
     rise_times, step = _slider_rise_times(loops[design], logged[design])
-    suggestions = pid_tuning.suggest_shared_gains(loops, rise_times / 1000., design, kff)
-    # the slider starts at the fastest rise time that the model can do with some margin
-    usable = [suggestion is not None and
-              all(result['rating'] < len(RATINGS) for result in suggestion)
-              for suggestion in suggestions]
-    if not any(usable):
+    # suggestions with and without the D term: [PID, PI]
+    modes = []
+    for derivative in (True, False):
+        suggestions = pid_tuning.suggest_shared_gains(loops, rise_times / 1000., design, kff,
+                                                      derivative)
+        usable = [suggestion is not None and
+                  all(result['rating'] < len(RATINGS) for result in suggestion)
+                  for suggestion in suggestions]
+        modes.append({'suggestions': suggestions, 'usable': usable})
+    if not any(any(mode['usable']) for mode in modes):
         return message('No suggestions for this axis: no gains with enough stability margin found.')
-    first = usable.index(True)
+    # the slider starts at the fastest rise time that the model can do with some margin
+    first = min(mode['usable'].index(True) for mode in modes if any(mode['usable']))
     rise_times = rise_times[first:]
-    suggestions = suggestions[first:]
-    usable = usable[first:]
+    for mode in modes:
+        mode['suggestions'] = mode['suggestions'][first:]
+        mode['usable'] = mode['usable'][first:]
 
     # start with the rise time of the logged gains, or the fastest robust one
+    # yaw starts without D term: its torque is weak, so the D term mostly turns
+    # gyro noise into motor activity (MC_YAWRATE_D is 0 by default in PX4)
+    preferred = 1 if axis == 'yaw' else 0
+    start_mode = modes[preferred] if any(modes[preferred]['usable']) else modes[1 - preferred]
     logged_rise_time = logged[design]['rise_time'] * 1000.
     if rise_times[0] <= logged_rise_time <= rise_times[-1]:
         initial = int(np.argmin(np.abs(rise_times - logged_rise_time)))
     else:
-        robust = [index for index, suggestion in enumerate(suggestions)
-                  if usable[index] and all(result['rating'] == 0 for result in suggestion)]
-        initial = robust[0] if robust else len(suggestions) - 1
-    initial = min(np.nonzero(usable)[0], key=lambda index: abs(index - initial))
+        robust = [index for index, suggestion in enumerate(start_mode['suggestions'])
+                  if start_mode['usable'][index] and
+                  all(result['rating'] == 0 for result in suggestion)]
+        initial = robust[0] if robust else len(rise_times) - 1
+    initial = int(min(np.nonzero(start_mode['usable'])[0], key=lambda index: abs(index - initial)))
 
-    # step responses, every 2 ms: one list of curves for each vehicle
+    # step responses, every 2 ms: for each mode one list of curves for each vehicle
     num_samples = int(trace.resplen / pid_tuning.STEP_DT)
     time = pid_tuning.STEP_TIME[:num_samples:2]
-    curves = [[] for _ in loops]
-    texts = []
-    for index, suggestion in enumerate(suggestions):
-        if not usable[index]:
-            for vehicle_curves in curves:
-                vehicle_curves.append([float('nan')] * len(time))
-            texts.append('<div class="warning">No gains with enough stability margin '
-                         'for this rise time{:}.</div>'.format(
-                             ' on both vehicles' if len(loops) > 1 else ''))
-            continue
-        for loop, vehicle_curves in zip(loops, curves):
-            response = loop.analyze(suggestion[0]['gains'])['step'][:num_samples:2]
-            vehicle_curves.append(np.round(response, 4).tolist())
-        texts.append(_result_html(param_prefix, gain_scale, logged, suggestion))
+    columns = ['y', 'y_other'][:len(loops)]
+    for mode, name in zip(modes, ('', ' without D term')):
+        mode['curves'] = {column_name: [] for column_name in columns}
+        mode['texts'] = []
+        for index, suggestion in enumerate(mode['suggestions']):
+            if not mode['usable'][index]:
+                for column_name in columns:
+                    mode['curves'][column_name].append([float('nan')] * len(time))
+                mode['texts'].append(
+                    '<div class="warning">No gains{:} with enough stability margin for this '
+                    'rise time{:}.</div>'.format(
+                        name, ' on both vehicles' if len(loops) > 1 else ''))
+                continue
+            for loop, column_name in zip(loops, columns):
+                response = loop.analyze(suggestion[0]['gains'])['step'][:num_samples:2]
+                mode['curves'][column_name].append(np.round(response, 4).tolist())
+            mode['texts'].append(_result_html(param_prefix, gain_scales, logged, suggestion))
 
     step_plot.line(x=time, y=loops[0].analyze(logged_gains)['step'][:num_samples:2],
                    legend_label='Model, logged gains', line_width=2, line_dash='dashed',
                    line_color=colors8[3])
-    columns = ['y', 'y_other'][:len(loops)]
+    initial_mode = 0 if start_mode is modes[0] else 1
     source = ColumnDataSource(data=dict(
-        {'x': time}, **{name: vehicle_curves[initial]
-                        for name, vehicle_curves in zip(columns, curves)}))
+        {'x': time}, **{column_name: modes[initial_mode]['curves'][column_name][initial]
+                        for column_name in columns}))
     step_plot.line(x='x', y='y', source=source, legend_label='Model, suggested gains',
                    line_width=3, line_color=colors8[1])
     if len(loops) > 1:
@@ -332,9 +372,6 @@ def get_rate_tuning(ulog, axis, trace, step_plot, other_ulog=None):
                        legend_label='Model, suggested gains, vehicle of the other log',
                        line_width=3, line_dash='dotdash', line_color=colors8[2])
 
-    if gain_scale != 1.:
-        info += ('<div class="note">The suggested values are for {0}K = {1}, as logged.</div>'
-                 .format(param_prefix, _format_value(gain_scale)))
     changed = sorted({name for _, name, _ in ulog.changed_parameters
                       if name.startswith(param_prefix)})
     if changed:
@@ -342,25 +379,33 @@ def get_rate_tuning(ulog, axis, trace, step_plot, other_ulog=None):
                  'initial values for the whole flight, so it may be off.</div>'
                  .format(', '.join(changed)))
 
-    result = Div(text=texts[initial], width=width, stylesheets=[STYLESHEET])
+    result = Div(text=modes[initial_mode]['texts'][initial], width=width,
+                 stylesheets=[STYLESHEET])
     slider_title = '{:} rate rise time [ms]'.format(axis.capitalize())
     if len(loops) > 1:
         slider_title += ' of the vehicle of ' + ('this log', 'the other log')[design]
     slider = Slider(start=int(rise_times[0]), end=int(rise_times[-1]),
                     value=int(rise_times[initial]), step=step, title=slider_title,
                     width=int(plot_width * 0.6))
-    slider.js_on_change('value', CustomJS(
-        args={'source': source, 'curves': dict(zip(columns, curves)), 'texts': texts,
-              'result': result, 'start': float(rise_times[0]), 'step': float(step)},
+    checkbox = Checkbox(label='No D term: suggest gains for a PI controller ({:}D = 0)'
+                        .format(param_prefix), active=initial_mode == 1)
+    callback = CustomJS(
+        args={'source': source, 'slider': slider, 'checkbox': checkbox, 'result': result,
+              'curves': [mode['curves'] for mode in modes],
+              'texts': [mode['texts'] for mode in modes],
+              'start': float(rise_times[0]), 'step': float(step)},
         code="""
-            const index = Math.min(Math.max(Math.round((cb_obj.value - start) / step), 0),
-                                   texts.length - 1);
+            const mode = checkbox.active ? 1 : 0;
+            const index = Math.min(Math.max(Math.round((slider.value - start) / step), 0),
+                                   texts[mode].length - 1);
             const data = {x: source.data.x};
-            for (const name in curves) {
-                data[name] = curves[name][index];
+            for (const name in curves[mode]) {
+                data[name] = curves[mode][name][index];
             }
             source.data = data;
-            result.text = texts[index];
-        """))
-    return column(Div(text=info, width=width, stylesheets=[STYLESHEET]), slider, result,
-                  width=width)
+            result.text = texts[mode][index];
+        """)
+    slider.js_on_change('value', callback)
+    checkbox.js_on_change('active', callback)
+    return column(Div(text=info, width=width, stylesheets=[STYLESHEET]), slider, checkbox,
+                  result, width=width)

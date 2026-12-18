@@ -336,7 +336,7 @@ def limiting_loop(loops, gains):
     return int(np.argmin(margins))
 
 
-def suggest_shared_gains(loops, rise_times, design, kff=0.):
+def suggest_shared_gains(loops, rise_times, design, kff=0., derivative=True):
     """ one set of gains for several vehicles (e.g. with and without payload):
     the gains are the suggest_gains() for the rise times [s] of loops[design],
     and are evaluated on every vehicle
@@ -345,7 +345,7 @@ def suggest_shared_gains(loops, rise_times, design, kff=0.):
              it, or a list with the describe() dict for each of the loops
     """
     result = []
-    for suggestion in suggest_gains(loops[design], rise_times, kff):
+    for suggestion in suggest_gains(loops[design], rise_times, kff, derivative):
         if suggestion is None:
             result.append(None)
             continue
@@ -354,7 +354,7 @@ def suggest_shared_gains(loops, rise_times, design, kff=0.):
     return result
 
 
-def suggest_gains(loop, rise_times, kff=0.):
+def suggest_gains(loop, rise_times, kff=0., derivative=True):
     """ gains for each of the rise times [s] (10% to 90%).
 
     ki follows from the rise time and the damping (INTEGRAL_TIME_FACTOR), kp
@@ -362,11 +362,14 @@ def suggest_gains(loop, rise_times, kff=0.):
     compromise between overshoot and robustness: too little of it overshoots,
     too much brings the loop close to instability at high frequencies.
 
+    :param derivative: False for a PI controller: kd is 0
     :return: list with a describe() dict for each rise time, None if no gains
              reach it
     """
     max_derivative_time = 1.5 * (loop.tm + loop.tau) + 0.005
     derivative_times = np.linspace(0., 1., 16)**1.5 * max_derivative_time
+    if not derivative:
+        derivative_times = np.zeros(1)
 
     def integral_time(rise_time):
         if loop.damping * INTEGRAL_TIME_FACTOR * rise_time > 1.:

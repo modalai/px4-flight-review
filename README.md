@@ -145,7 +145,10 @@ the rate and its setpoint at 100 Hz or more (high rate logging profile) and
 deliberate roll, pitch and yaw inputs. A second log of the same vehicle in another
 configuration (e.g. with payload) can be entered on the page: the suggested gains
 are then evaluated for the vehicles of both logs, and only gains with a stability
-margin on both are offered. The math is in `plot_app/pid_tuning.py`,
+margin on both are offered. A checkbox gives gains without D term (PI controller);
+it starts ticked for yaw.
+If `MC_*RATE_K` is not 1 in a log, the page says so and suggests values for K = 1.
+The math is in `plot_app/pid_tuning.py`,
 and `tests/test_pid_tuning.py` checks it against a simulated vehicle:
 ```bash
 python3 app/tests/test_pid_tuning.py
